@@ -1,0 +1,11 @@
+fastapi
+uvicorn
+sqlalchemy
+pydantic
+requests
+python-multipart
+httpx
+redis
+psycopg2-binary
+APScheduler
+jinja2

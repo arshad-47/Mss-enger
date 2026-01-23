@@ -1,0 +1,82 @@
+version: '3.3'
+
+services:
+  backend:
+    build: ./backend
+    container_name: chatblast_backend
+    restart: always
+    ports:
+      - "8000:8000"
+    environment:
+      - EVOLUTION_API_URL=http://evolution_api:8080
+      - EVOLUTION_API_KEY={your_secret_key}
+      - DATABASE_URL=postgresql://{user}:{password}@postgres:5432/{DB}
+    volumes:
+      - backend_data:/app/backend_data
+      - ./backend:/app
+    depends_on:
+      - evolution_api
+
+  frontend:
+    build: ./frontend
+    container_name: chatblast_frontend
+    restart: always
+    ports:
+      - "8501:8501"
+    environment:
+      - BACKEND_URL=http://backend:8000
+    volumes:
+      - ./frontend:/app
+    depends_on:
+      - backend
+
+  evolution_api:
+    container_name: evolution_api
+    image: evoapicloud/evolution-api:v2.3.6
+    restart: always
+    ports:
+      - "8080:8080"
+    environment:
+      - SERVER_PORT=8080
+      - SERVER_URL=http://evolution_api:8080
+      - AUTHENTICATION_API_KEY={your_secret_key}
+      - DATABASE_ENABLED=true
+      - DATABASE_PROVIDER=postgresql
+      - DATABASE_CONNECTION_URI=postgresql://{user}:{password}@postgres:5432/{DB}
+      - DATABASE_CONNECTION_CLIENT_NAME=evolution_exchange
+      - CACHE_REDIS_ENABLED=true
+      - CACHE_REDIS_URI=redis://redis:6379/0
+      - CACHE_REDIS_PREFIX=evolution
+    depends_on:
+      - redis
+      - postgres
+    volumes:
+      - evolution_instances:/evolution/instances
+
+  redis:
+    container_name: evolution_redis
+    image: redis:7-alpine
+    restart: always
+    # ports:
+    #   - "6379:6379"
+    volumes:
+      - evolution_redis_data:/data
+
+  postgres:
+    image: postgres:15-alpine
+    container_name: evolution_postgres
+    restart: always
+    ports:
+      - "5433:5432"
+    environment:
+      - POSTGRES_USER={user}
+      - POSTGRES_PASSWORD={password}
+      - POSTGRES_DB={DB}
+    volumes:
+      - evolution_store:/var/lib/postgresql/data
+
+volumes:
+  evolution_instances:
+  evolution_redis_data:
+  backend_data:
+  evolution_store:
