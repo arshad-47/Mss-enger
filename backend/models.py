@@ -23,9 +23,11 @@ class Contact(Base):
     phone = Column(String, unique=True, index=True)
     email = Column(String, nullable=True)
     attributes = Column(JSON, nullable=True) # For extra fields from CSV
+    instance_id = Column(UUID(as_uuid=True), ForeignKey("instances.id"), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     
     groups = relationship("Group", secondary=group_members, back_populates="members")
+    instance = relationship("Instance")
 
 class Group(Base):
     __tablename__ = "groups"
@@ -33,9 +35,11 @@ class Group(Base):
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String, unique=True, index=True)
     description = Column(Text, nullable=True)
+    instance_id = Column(UUID(as_uuid=True), ForeignKey("instances.id"), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     
     members = relationship("Contact", secondary=group_members, back_populates="groups")
+    instance = relationship("Instance")
 
 # --- New/Updated Schema Models ---
 
@@ -57,10 +61,13 @@ class MessageTemplate(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name = Column(String, nullable=False)
     content = Column(Text, nullable=False)
+    instance_id = Column(UUID(as_uuid=True), ForeignKey("instances.id"), nullable=False)
     created_by = Column(String, nullable=True)
     updated_by = Column(String, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, nullable=True, onupdate=datetime.utcnow)
+    
+    instance = relationship("Instance")
 
 import random
 import string
@@ -75,6 +82,7 @@ class Form(Base):
     title = Column(String, nullable=False)
     description = Column(Text, nullable=True)
     is_active = Column(Boolean, default=True)
+    instance_id = Column(UUID(as_uuid=True), ForeignKey("instances.id"), nullable=False)
     
     created_by = Column(String, nullable=True)
     updated_by = Column(String, nullable=True)
@@ -85,6 +93,7 @@ class Form(Base):
     
     fields = relationship("FormField", back_populates="form", cascade="all, delete-orphan")
     responses = relationship("FormResponse", back_populates="form", cascade="all, delete-orphan")
+    instance = relationship("Instance")
 
 class FormField(Base):
     __tablename__ = "form_fields"
@@ -152,5 +161,8 @@ class GroupBatch(Base):
     name = Column(String, index=True)
     description = Column(Text, nullable=True)
     group_ids = Column(JSON, default=list)
+    instance_id = Column(UUID(as_uuid=True), ForeignKey("instances.id"), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    instance = relationship("Instance")

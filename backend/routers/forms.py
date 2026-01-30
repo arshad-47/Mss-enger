@@ -16,9 +16,17 @@ templates = Jinja2Templates(directory="templates")
 
 @router.post("/", response_model=schemas.Form)
 def create_form(form: schemas.FormCreate, db: Session = Depends(database.get_db)):
+    # Get instance by name
+    instance = db.query(models.Instance).filter(
+        models.Instance.instance_name == form.instance_name
+    ).first()
+    if not instance:
+        raise HTTPException(status_code=404, detail=f"Instance '{form.instance_name}' not found")
+    
     db_form = models.Form(
         title=form.title, 
         description=form.description,
+        instance_id=instance.id,
         created_by=form.created_by
     )
     db.add(db_form)
@@ -42,20 +50,51 @@ def create_form(form: schemas.FormCreate, db: Session = Depends(database.get_db)
     return db_form
 
 @router.get("/", response_model=List[schemas.Form])
-def read_forms(skip: int = 0, limit: int = 100, db: Session = Depends(database.get_db)):
-    forms = db.query(models.Form).filter(models.Form.is_active == True).offset(skip).limit(limit).all()
+def read_forms(instance_name: str, skip: int = 0, limit: int = 100, db: Session = Depends(database.get_db)):
+    # Get instance by name
+    instance = db.query(models.Instance).filter(
+        models.Instance.instance_name == instance_name
+    ).first()
+    if not instance:
+        raise HTTPException(status_code=404, detail=f"Instance '{instance_name}' not found")
+    
+    forms = db.query(models.Form).filter(
+        models.Form.is_active == True,
+        models.Form.instance_id == instance.id
+    ).offset(skip).limit(limit).all()
     return forms
 
 @router.get("/{form_id}", response_model=schemas.Form)
-def read_form(form_id: str, db: Session = Depends(database.get_db)):
-    form = db.query(models.Form).filter(models.Form.id == form_id).first()
+def read_form(form_id: str, instance_name: str, db: Session = Depends(database.get_db)):
+    # Get instance by name
+    instance = db.query(models.Instance).filter(
+        models.Instance.instance_name == instance_name
+    ).first()
+    if not instance:
+        raise HTTPException(status_code=404, detail=f"Instance '{instance_name}' not found")
+    
+    form = db.query(models.Form).filter(
+        models.Form.id == form_id,
+        models.Form.instance_id == instance.id
+    ).first()
     if form is None:
         raise HTTPException(status_code=404, detail="Form not found")
     return form
 
 @router.put("/{form_id}", response_model=schemas.Form)
-def update_form(form_id: str, form: schemas.FormUpdate, db: Session = Depends(database.get_db)):
-    db_form = db.query(models.Form).filter(models.Form.id == form_id).first()
+def update_form(form_id: str, form: schemas.FormUpdate, instance_name: str = None, db: Session = Depends(database.get_db)):
+    query = db.query(models.Form).filter(models.Form.id == form_id)
+    
+    # Add instance filter if provided
+    if instance_name:
+        instance = db.query(models.Instance).filter(
+            models.Instance.instance_name == instance_name
+        ).first()
+        if not instance:
+            raise HTTPException(status_code=404, detail=f"Instance '{instance_name}' not found")
+        query = query.filter(models.Form.instance_id == instance.id)
+    
+    db_form = query.first()
     if db_form is None:
         raise HTTPException(status_code=404, detail="Form not found")
     
@@ -72,8 +111,19 @@ def update_form(form_id: str, form: schemas.FormUpdate, db: Session = Depends(da
     return db_form
 
 @router.delete("/{form_id}")
-def delete_form(form_id: str, updated_by: str = "admin", db: Session = Depends(database.get_db)):
-    db_form = db.query(models.Form).filter(models.Form.id == form_id).first()
+def delete_form(form_id: str, instance_name: str = None, updated_by: str = "admin", db: Session = Depends(database.get_db)):
+    query = db.query(models.Form).filter(models.Form.id == form_id)
+    
+    # Add instance filter if provided
+    if instance_name:
+        instance = db.query(models.Instance).filter(
+            models.Instance.instance_name == instance_name
+        ).first()
+        if not instance:
+            raise HTTPException(status_code=404, detail=f"Instance '{instance_name}' not found")
+        query = query.filter(models.Form.instance_id == instance.id)
+    
+    db_form = query.first()
     if db_form is None:
         raise HTTPException(status_code=404, detail="Form not found")
     

@@ -30,6 +30,7 @@ class FormBase(BaseModel):
 
 class FormCreate(FormBase):
     fields: List[FormFieldCreate]
+    instance_name: str
     created_by: Optional[str] = "admin"
 
 class FormUpdate(BaseModel):
@@ -39,6 +40,7 @@ class FormUpdate(BaseModel):
 
 class Form(FormBase):
     id: str
+    instance_id: UUID
     created_by: Optional[str] = None
     updated_by: Optional[str] = None
     created_at: datetime
@@ -69,7 +71,7 @@ class GroupBatchBase(BaseModel):
     group_ids: List[str]
 
 class GroupBatchCreate(GroupBatchBase):
-    pass
+    instance_name: str
 
 class GroupBatchUpdate(BaseModel):
     name: Optional[str] = None
@@ -78,6 +80,7 @@ class GroupBatchUpdate(BaseModel):
 
 class GroupBatch(GroupBatchBase):
     id: int
+    instance_id: UUID
     created_at: datetime
     updated_at: datetime
     class Config:

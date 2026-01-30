@@ -15,15 +15,16 @@ st.set_page_config(page_title="MSS'engerr", page_icon="assets/mantra_icon_64.png
 BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8000")
 
 # --- HELPER FUNCTIONS ---
-def get_forms():
+def get_forms(instance_name):
     try:
-        res = requests.get(f"{BACKEND_URL}/forms/")
+        res = requests.get(f"{BACKEND_URL}/forms/", params={"instance_name": instance_name})
         return res.json() if res.ok else []
     except: return []
 
-def create_form(payload, created_by="admin"):
+def create_form(payload, instance_name, created_by="admin"):
     try:
         payload["created_by"] = created_by
+        payload["instance_name"] = instance_name
         res = requests.post(f"{BACKEND_URL}/forms/", json=payload)
         try:
             return res.json()
@@ -31,21 +32,27 @@ def create_form(payload, created_by="admin"):
             return {"error": f"Status {res.status_code}: {res.text}"}
     except Exception as e: return {"error": str(e)}
 
-def get_form_details(form_id):
+def get_form_details(form_id, instance_name):
     try:
-        res = requests.get(f"{BACKEND_URL}/forms/{form_id}")
+        res = requests.get(f"{BACKEND_URL}/forms/{form_id}", params={"instance_name": instance_name})
         return res.json() if res.ok else None
     except: return None
 
-def update_form(form_id, title, description, updated_by="admin"):
+def update_form(form_id, title, description, instance_name=None, updated_by="admin"):
     try:
-        res = requests.put(f"{BACKEND_URL}/forms/{form_id}", json={"title": title, "description": description, "updated_by": updated_by})
+        params = {"updated_by": updated_by}
+        if instance_name:
+            params["instance_name"] = instance_name
+        res = requests.put(f"{BACKEND_URL}/forms/{form_id}", json={"title": title, "description": description, "updated_by": updated_by}, params=params)
         return res.json()
     except Exception as e: return {"error": str(e)}
 
-def delete_form(form_id, updated_by="admin"):
+def delete_form(form_id, instance_name=None, updated_by="admin"):
     try:
-        requests.delete(f"{BACKEND_URL}/forms/{form_id}", params={"updated_by": updated_by})
+        params = {"updated_by": updated_by}
+        if instance_name:
+            params["instance_name"] = instance_name
+        requests.delete(f"{BACKEND_URL}/forms/{form_id}", params=params)
         return True
     except: return False
 
@@ -130,12 +137,13 @@ def fetch_contacts(instance_name):
     except: return []
 
 # Group Batch Helpers
-def create_batch(name, description, group_ids):
+def create_batch(name, description, group_ids, instance_name):
     try:
         res = requests.post(f"{BACKEND_URL}/group-batches/", json={
             "name": name,
             "description": description,
-            "group_ids": group_ids
+            "group_ids": group_ids,
+            "instance_name": instance_name
         })
         if res.ok:
             return res.json()
@@ -143,19 +151,19 @@ def create_batch(name, description, group_ids):
             return {"error": f"{res.status_code} - {res.text}"}
     except Exception as e: return {"error": str(e)}
 
-def get_batches():
+def get_batches(instance_name):
     try:
-        res = requests.get(f"{BACKEND_URL}/group-batches/")
+        res = requests.get(f"{BACKEND_URL}/group-batches/", params={"instance_name": instance_name})
         return res.json() if res.ok else []
     except: return []
 
-def get_batch(batch_id):
+def get_batch(batch_id, instance_name):
     try:
-        res = requests.get(f"{BACKEND_URL}/group-batches/{batch_id}")
+        res = requests.get(f"{BACKEND_URL}/group-batches/{batch_id}", params={"instance_name": instance_name})
         return res.json() if res.ok else None
     except: return None
 
-def update_batch(batch_id, name=None, description=None, group_ids=None):
+def update_batch(batch_id, name=None, description=None, group_ids=None, instance_name=None):
     try:
         payload = {}
         if name is not None:
@@ -165,37 +173,56 @@ def update_batch(batch_id, name=None, description=None, group_ids=None):
         if group_ids is not None:
             payload["group_ids"] = group_ids
         
-        res = requests.put(f"{BACKEND_URL}/group-batches/{batch_id}", json=payload)
+        params = {}
+        if instance_name:
+            params["instance_name"] = instance_name
+        
+        res = requests.put(f"{BACKEND_URL}/group-batches/{batch_id}", json=payload, params=params)
         return res.json() if res.ok else None
     except: return None
 
-def delete_batch(batch_id):
+def delete_batch(batch_id, instance_name=None):
     try:
-        res = requests.delete(f"{BACKEND_URL}/group-batches/{batch_id}")
+        params = {}
+        if instance_name:
+            params["instance_name"] = instance_name
+        res = requests.delete(f"{BACKEND_URL}/group-batches/{batch_id}", params=params)
         return res.ok
     except: return False
 
-def get_templates():
+def get_templates(instance_name):
     try:
-        res = requests.get(f"{BACKEND_URL}/templates/")
+        res = requests.get(f"{BACKEND_URL}/templates/", params={"instance_name": instance_name})
         return res.json() if res.ok else []
     except: return []
 
-def create_template(name, content, created_by="admin"):
+def create_template(name, content, instance_name, created_by="admin"):
     try:
-        res = requests.post(f"{BACKEND_URL}/templates/", json={"name": name, "content": content, "created_by": created_by})
-        return res.json()
+        res = requests.post(f"{BACKEND_URL}/templates/", json={"name": name, "content": content, "instance_name": instance_name, "created_by": created_by})
+        if res.ok:
+            return res.json()
+        else:
+            try:
+                return {"error": res.json()}
+            except:
+                return {"error": f"Status {res.status_code}: {res.text}"}
     except Exception as e: return {"error": str(e)}
 
-def delete_template(tid):
+def delete_template(tid, instance_name=None):
     try:
-        requests.delete(f"{BACKEND_URL}/templates/{tid}")
+        params = {}
+        if instance_name:
+            params["instance_name"] = instance_name
+        requests.delete(f"{BACKEND_URL}/templates/{tid}", params=params)
         return True
     except: return False
 
-def update_template(tid, name, content, updated_by="admin"):
+def update_template(tid, name, content, instance_name=None, updated_by="admin"):
     try:
-        res = requests.put(f"{BACKEND_URL}/templates/{tid}", json={"name": name, "content": content, "updated_by": updated_by})
+        params = {}
+        if instance_name:
+            params["instance_name"] = instance_name
+        res = requests.put(f"{BACKEND_URL}/templates/{tid}", json={"name": name, "content": content, "updated_by": updated_by}, params=params)
         return res.json()
     except Exception as e: return {"error": str(e)}
 
@@ -549,7 +576,7 @@ tab_conn, tab_create, tab_templates, tab_send, tab_individuals, tab_batches, tab
     "📝 Form Builder", 
     "📄 Templates", 
     "📤 Bulk Sender",
-    "👥 Individuals",
+    "📂 Via CSV",
     "📁 Manage Groups & Batches",
     "📊 Dashboard"
 ])
@@ -625,7 +652,7 @@ with tab_create:
                     "description": f_desc,
                     "fields": fields
                 }
-                res = create_form(payload, created_by=selected_instance or "admin")
+                res = create_form(payload, instance_name=selected_instance, created_by=selected_instance or "admin")
                 if "id" in res:
                     st.success(f"Form '{f_title}' saved successfully!")
                     time.sleep(1)
@@ -637,7 +664,7 @@ with tab_create:
 
     st.divider()
     st.subheader("Existing Forms")
-    existing_forms = get_forms()
+    existing_forms = get_forms(selected_instance)
     if existing_forms:
         for f in existing_forms:
             c1, c2 = st.columns([4, 1])
@@ -662,7 +689,7 @@ with tab_create:
                 if st.button("✏️", key=f"edit_f_{f['id']}"):
                     st.session_state[f"edit_mode_f_{f['id']}"] = not st.session_state.get(f"edit_mode_f_{f['id']}", False)
                 if st.button("🗑️", key=f"del_f_{f['id']}"):
-                    delete_form(f['id'], updated_by=selected_instance or "admin")
+                    delete_form(f['id'], instance_name=selected_instance, updated_by=selected_instance or "admin")
                     st.rerun()
             
             if st.session_state.get(f"edit_mode_f_{f['id']}", False):
@@ -670,7 +697,7 @@ with tab_create:
                     new_title = st.text_input("Title", value=f['title'])
                     new_desc = st.text_area("Description", value=f.get('description', ''))
                     if st.form_submit_button("Update Form"):
-                        res = update_form(f['id'], new_title, new_desc, updated_by=selected_instance or "admin")
+                        res = update_form(f['id'], new_title, new_desc, instance_name=selected_instance, updated_by=selected_instance or "admin")
                         if "id" in res:
                             st.success("Form Updated!")
                             st.session_state[f"edit_mode_f_{f['id']}"] = False
@@ -690,7 +717,7 @@ with tab_templates:
         t_content = st.text_area("Content", placeholder="Hello, welcome to our service!")
         if st.form_submit_button("Save Template"):
             if t_name and t_content:
-                res = create_template(t_name, t_content, created_by=selected_instance or "admin")
+                res = create_template(t_name, t_content, instance_name=selected_instance, created_by=selected_instance or "admin")
                 if "id" in res:
                     st.success("Template saved!")
                     time.sleep(1)
@@ -702,7 +729,7 @@ with tab_templates:
     
     st.divider()
     st.subheader("Existing Templates")
-    templates = get_templates()
+    templates = get_templates(selected_instance)
     if templates:
         for t in templates:
             c1, c2 = st.columns([4, 1])
@@ -717,7 +744,7 @@ with tab_templates:
                 if st.button("✏️", key=f"edit_t_{t['id']}"):
                     st.session_state[f"edit_mode_{t['id']}"] = not st.session_state.get(f"edit_mode_{t['id']}", False)
                 if st.button("🗑️", key=f"del_t_{t['id']}"):
-                    delete_template(t['id'])
+                    delete_template(t['id'], instance_name=selected_instance)
                     st.rerun()
             
             if st.session_state.get(f"edit_mode_{t['id']}", False):
@@ -725,7 +752,7 @@ with tab_templates:
                     new_name = st.text_input("Name", value=t['name'])
                     new_content = st.text_area("Content", value=t['content'])
                     if st.form_submit_button("Update"):
-                        res = update_template(t['id'], new_name, new_content, updated_by=selected_instance or "admin")
+                        res = update_template(t['id'], new_name, new_content, instance_name=selected_instance, updated_by=selected_instance or "admin")
                         if "id" in res:
                             st.success("Updated!")
                             st.session_state[f"edit_mode_{t['id']}"] = False
@@ -746,7 +773,7 @@ with tab_send:
     selected_item_id = None
     
     if msg_type == "Form":
-        forms = get_forms()
+        forms = get_forms(selected_instance)
         if not forms:
             st.error("No forms available.")
         else:
@@ -757,7 +784,7 @@ with tab_send:
             st.info(f"Selected Form: **{sel_form_name}**")
             
     elif msg_type == "Template":
-        templates = get_templates()
+        templates = get_templates(selected_instance)
         if not templates:
             st.error("No templates available.")
         else:
@@ -794,7 +821,7 @@ with tab_send:
         
         if selection_mode == "Use Batch":
             # Batch Selection Mode
-            batches = get_batches()
+            batches = get_batches(selected_instance)
             if batches:
                 batch_map = {f"{b['name']} ({len(b['group_ids'])} groups)": b for b in batches}
                 selected_batch_name = st.selectbox(
@@ -993,205 +1020,410 @@ with tab_send:
         else:
             st.info("Load targets to proceed.")
 
-# --- TAB 5: INDIVIDUALS (CSV Upload) ---
+# --- TAB 5: VIA CSV ---
 with tab_individuals:
-    st.header("👥 Send to Individuals (CSV Upload)")
-    st.markdown("Upload a CSV file with contact numbers to send forms or templates to individual contacts in bulk.")
+    st.header("� Via CSV")
+    st.markdown("Upload CSV files to send forms or templates to contacts or groups in bulk.")
     
-    # Instructions
-    with st.expander("📋 CSV Format Instructions", expanded=False):
-        st.markdown("""
-        **Supported CSV Formats:**
-        - Two columns: Name, Phone Number
+    # Create subtabs
+    subtab_contacts, subtab_groups = st.tabs(["👤 To Contacts", "�👥 To Groups"])
+    
+    # --- SUBTAB 1: TO CONTACTS ---
+    with subtab_contacts:
+        st.subheader("Send to Individual Contacts")
+        st.markdown("Upload a CSV file with contact numbers to send forms or templates to individual contacts in bulk.")
         
-        **Phone Number Formats Accepted:**
-        - With country code without "+" : `91 9988776600`
+        # Instructions
+        with st.expander("📋 CSV Format Instructions", expanded=False):
+            st.markdown("""
+            **Supported CSV Formats:**
+            - Two columns: Name, Phone Number
+            
+            **Phone Number Formats Accepted:**
+            - With country code without "+" : `91 9988776600`
+            
+            **Example CSV:**
+            ```
+            Name,Phone
+            Jane Smith,919988776600
+            ```
         
-        **Example CSV:**
-        ```
-        Name,Phone
-        Jane Smith,919988776600
-        ```
-    
-        """)
-    
-    # CSV Upload
-    uploaded_file = st.file_uploader(
-        "Upload CSV File",
-        type=['csv'],
-        help="Upload a CSV file containing contact information",
-        key="csv_uploader"
-    )
-    
-    if uploaded_file is not None:
-        with st.spinner("Processing CSV file..."):
-            try:
-                # Send file to backend for processing
-                files = {"file": (uploaded_file.name, uploaded_file.getvalue(), "text/csv")}
-                res = requests.post(f"{BACKEND_URL}/csv/upload", files=files)
-                
-                if res.ok:
-                    csv_data = res.json()
+            """)
+        
+        # CSV Upload
+        uploaded_file = st.file_uploader(
+            "Upload CSV File",
+            type=['csv'],
+            help="Upload a CSV file containing contact information",
+            key="csv_contacts_uploader"
+        )
+        
+        if uploaded_file is not None:
+            with st.spinner("Processing CSV file..."):
+                try:
+                    # Send file to backend for processing
+                    files = {"file": (uploaded_file.name, uploaded_file.getvalue(), "text/csv")}
+                    res = requests.post(f"{BACKEND_URL}/csv/upload", files=files)
                     
-                    st.success(f"✅ Successfully parsed {csv_data['valid_contacts']} contacts from {csv_data['total_rows']} rows")
-                    
-                    # Store in session state
-                    st.session_state["csv_contacts"] = csv_data["contacts"]
-                    
-                    # Display preview
-                    st.subheader("📊 Contact Preview")
-                    
-                    # Create DataFrame for display
-                    preview_data = []
-                    for contact in csv_data["contacts"][:100]:  # Show first 100
-                        preview_data.append({
-                            "Name": contact["name"],
-                            "Phone": contact["phone"],
-                            "WhatsApp ID": contact["id"]
-                        })
-                    
-                    df = pd.DataFrame(preview_data)
-                    st.dataframe(df, use_container_width=True)
-                    
-                    if len(csv_data["contacts"]) > 100:
-                        st.info(f"Showing first 100 contacts. Total: {len(csv_data['contacts'])}")
-                    
+                    if res.ok:
+                        csv_data = res.json()
+                        
+                        st.success(f"✅ Successfully parsed {csv_data['valid_contacts']} contacts from {csv_data['total_rows']} rows")
+                        
+                        # Store in session state
+                        st.session_state["csv_contacts"] = csv_data["contacts"]
+                        
+                        # Display preview
+                        st.subheader("📊 Contact Preview")
+                        
+                        # Create DataFrame for display
+                        preview_data = []
+                        for contact in csv_data["contacts"][:100]:  # Show first 100
+                            preview_data.append({
+                                "Name": contact["name"],
+                                "Phone": contact["phone"],
+                                "WhatsApp ID": contact["id"]
+                            })
+                        
+                        df = pd.DataFrame(preview_data)
+                        st.dataframe(df, width='stretch')
+                        
+                        if len(csv_data["contacts"]) > 100:
+                            st.info(f"Showing first 100 contacts. Total: {len(csv_data['contacts'])}")
+                        
+                    else:
+                        st.error(f"Failed to process CSV: {res.text}")
+                        
+                except Exception as e:
+                    st.error(f"Error uploading CSV: {str(e)}")
+        
+        # If contacts are loaded, show sending options
+        if "csv_contacts" in st.session_state and st.session_state["csv_contacts"]:
+            st.divider()
+            st.subheader("📤 Send to CSV Contacts")
+            
+            contacts = st.session_state["csv_contacts"]
+            st.info(f"📊 {len(contacts)} contacts loaded from CSV")
+            
+            # Message Type Selection
+            msg_type = st.radio("Message Type", ["Form", "Template"], horizontal=True, key="csv_contacts_msg_type")
+            
+            selected_item = None
+            selected_item_id = None
+            
+            if msg_type == "Form":
+                forms = get_forms(selected_instance)
+                if not forms:
+                    st.error("No forms available. Create a form first in the Form Builder tab.")
                 else:
-                    st.error(f"Failed to process CSV: {res.text}")
+                    f_map = {f['title']: f['id'] for f in forms}
+                    sel_form_name = st.selectbox("Select Form", list(f_map.keys()), key="csv_contacts_form_select")
+                    selected_item = sel_form_name
+                    selected_item_id = f_map[sel_form_name]
+                    st.info(f"Selected Form: **{sel_form_name}**")
                     
-            except Exception as e:
-                st.error(f"Error uploading CSV: {str(e)}")
+            elif msg_type == "Template":
+                templates = get_templates(selected_instance)
+                if not templates:
+                    st.error("No templates available. Create a template first in the Templates tab.")
+                else:
+                    t_map = {t['name']: t for t in templates}
+                    sel_temp_name = st.selectbox("Select Template", list(t_map.keys()), key="csv_contacts_template_select")
+                    selected_item = t_map[sel_temp_name]
+                    st.info(f"Selected Template: **{sel_temp_name}**")
+                    st.text_area("Preview", value=selected_item['content'], disabled=True, key="csv_contacts_template_preview")
+            
+            # Send button
+            if selected_item:
+                col1, col2 = st.columns([3, 1])
+                with col1:
+                    st.markdown(f"**Ready to send to {len(contacts)} contacts**")
+                with col2:
+                    if st.button(f"🚀 Send to All", type="primary", key="csv_contacts_send_btn"):
+                        # Extract WhatsApp IDs
+                        target_ids = [c["id"] for c in contacts]
+                        
+                        # Create display map
+                        id_to_name = {c["id"]: c["name"] for c in contacts}
+                        
+                        # Prepare message
+                        if msg_type == "Form":
+                            btn_text = f"📋 {selected_item}\n\nTap below to start."
+                            base_url = st.session_state.get("public_url", "http://localhost:8501").rstrip("/")
+                            link = f"{base_url}/?form_id={selected_item_id}&phone={{phone}}"
+                            message_text = f"{btn_text}\n\n{link}"
+                        else:
+                            message_text = selected_item['content']
+                        
+                        with st.spinner("Queuing messages..."):
+                            # Pass form_id if it's a form
+                            fid = selected_item_id if msg_type == "Form" else None
+                            res = send_bulk_messages(selected_instance, target_ids, message_text, form_id=fid)
+                        
+                        if "queued" in res and "batch_id" in res:
+                            batch_id = res['batch_id']
+                            st.success(f"✅ Queued {res['queued']} messages!")
+                            st.info("📊 **Delivery Status** (updates every 3 seconds)")
+                            
+                            # Create placeholders for live updates
+                            status_placeholder = st.empty()
+                            progress_placeholder = st.empty()
+                            table_placeholder = st.empty()
+                            
+                            # Poll for results
+                            max_polls = 60  # 3 minutes max
+                            poll_count = 0
+                            
+                            while poll_count < max_polls:
+                                batch_results = get_batch_results(batch_id)
+                                
+                                if batch_results and "results" in batch_results:
+                                    results = batch_results["results"]
+                                    total = batch_results["total"]
+                                    expected = res['queued']
+                                    
+                                    success_count = sum(1 for r in results if r.get("status") == "success")
+                                    failed_count = sum(1 for r in results if r.get("status") == "failed")
+                                    
+                                    # Update progress
+                                    progress = total / expected if expected > 0 else 0
+                                    progress_placeholder.progress(progress, text=f"Sent {total}/{expected} messages")
+                                    
+                                    # Update status
+                                    status_placeholder.markdown(f"**✅ Success: {success_count} | ❌ Failed: {failed_count} | ⏳ Pending: {expected - total}**")
+                                    
+                                    # Update table
+                                    if results:
+                                        display_results = []
+                                        for r in results:
+                                            number = r.get("number", "Unknown")
+                                            name = id_to_name.get(number, number)
+                                            display_results.append({
+                                                "Target": name,
+                                                "Status": "✅ Sent" if r.get("status") == "success" else "❌ Failed",
+                                                "Error": r.get("error", "-") if r.get("status") == "failed" else "-"
+                                            })
+                                        table_placeholder.dataframe(pd.DataFrame(display_results), width='stretch')
+                                    
+                                    # If all done, break
+                                    if total >= expected:
+                                        if success_count == expected:
+                                            st.success(f"🎉 All {expected} messages sent successfully!")
+                                        else:
+                                            st.warning(f"⚠️ Completed: {success_count} succeeded, {failed_count} failed")
+                                        break
+                                
+                                time.sleep(3)
+                                poll_count += 1
+                            
+                            if poll_count >= max_polls:
+                                st.warning("⏱️ Stopped polling. Messages may still be sending in background.")
+                        else:
+                            st.error(f"Failed to queue messages: {res.get('error', 'Unknown error')}")
+            
+            # Clear CSV button
+            st.divider()
+            if st.button("🗑️ Clear CSV Data", key="clear_csv_contacts_btn"):
+                if "csv_contacts" in st.session_state:
+                    del st.session_state["csv_contacts"]
+                st.rerun()
     
-    # If contacts are loaded, show sending options
-    if "csv_contacts" in st.session_state and st.session_state["csv_contacts"]:
-        st.divider()
-        st.subheader("📤 Send to CSV Contacts")
+    # --- SUBTAB 2: TO GROUPS ---
+    with subtab_groups:
+        st.subheader("Send to Groups via Batch Creation")
+        st.markdown("Upload a CSV file to create batches and send forms or templates to WhatsApp groups.")
         
-        contacts = st.session_state["csv_contacts"]
-        st.info(f"📊 {len(contacts)} contacts loaded from CSV")
+        # Instructions
+        with st.expander("📋 CSV Format Instructions", expanded=False):
+            st.markdown("""
+            **Required CSV Columns:**
+            - `Batch Name` - Name of the batch to create
+            - `Group_id` - WhatsApp group ID (e.g., 120363123456789012@g.us)
+            - `Group Name` - Display name of the group (optional, for reference)
+            
+            **Example CSV:**
+            ```
+            Batch Name,Group_id,Group Name
+            Marketing Campaign,120363123456789012@g.us,Marketing Team
+            Marketing Campaign,120363123456789013@g.us,Sales Team
+            Support Team,120363123456789014@g.us,Customer Support
+            ```
+            
+            **Notes:**
+            - Multiple rows with the same Batch Name will be grouped into one batch
+            - Group IDs must be valid WhatsApp group IDs
+            """)
         
-        # Message Type Selection
-        msg_type = st.radio("Message Type", ["Form", "Template"], horizontal=True, key="csv_msg_type")
+        # CSV Upload
+        uploaded_groups_file = st.file_uploader(
+            "Upload Groups CSV File",
+            type=['csv'],
+            help="Upload a CSV file containing batch and group information",
+            key="csv_groups_uploader"
+        )
         
-        selected_item = None
-        selected_item_id = None
+        if uploaded_groups_file is not None:
+            with st.spinner("Processing CSV file..."):
+                try:
+                    # Parse CSV
+                    import io
+                    csv_content = uploaded_groups_file.getvalue().decode('utf-8')
+                    df = pd.read_csv(io.StringIO(csv_content))
+                    
+                    # Validate columns
+                    required_cols = ['Batch Name', 'Group_id']
+                    if not all(col in df.columns for col in required_cols):
+                        st.error(f"CSV must contain columns: {', '.join(required_cols)}")
+                    else:
+                        # Group by Batch Name
+                        batches_data = {}
+                        for _, row in df.iterrows():
+                            batch_name = str(row['Batch Name']).strip()
+                            group_id = str(row['Group_id']).strip()
+                            group_name = str(row.get('Group Name', group_id)).strip()
+                            
+                            if batch_name not in batches_data:
+                                batches_data[batch_name] = {
+                                    'group_ids': [],
+                                    'group_names': []
+                                }
+                            
+                            batches_data[batch_name]['group_ids'].append(group_id)
+                            batches_data[batch_name]['group_names'].append(group_name)
+                        
+                        st.success(f"✅ Parsed {len(batches_data)} batch(es) with {len(df)} group(s) total")
+                        
+                        # Store in session state
+                        st.session_state["csv_batches_data"] = batches_data
+                        
+                        # Display preview
+                        st.subheader("📊 Batches Preview")
+                        
+                        for batch_name, data in batches_data.items():
+                            with st.expander(f"**{batch_name}** ({len(data['group_ids'])} groups)", expanded=True):
+                                preview_df = pd.DataFrame({
+                                    'Group ID': data['group_ids'],
+                                    'Group Name': data['group_names']
+                                })
+                                st.dataframe(preview_df, width='stretch')
+                        
+                except Exception as e:
+                    st.error(f"Error processing CSV: {str(e)}")
         
-        if msg_type == "Form":
-            forms = get_forms()
-            if not forms:
-                st.error("No forms available. Create a form first in the Form Builder tab.")
-            else:
-                f_map = {f['title']: f['id'] for f in forms}
-                sel_form_name = st.selectbox("Select Form", list(f_map.keys()), key="csv_form_select")
-                selected_item = sel_form_name
-                selected_item_id = f_map[sel_form_name]
-                st.info(f"Selected Form: **{sel_form_name}**")
+        # If batches data is loaded, show creation and sending options
+        if "csv_batches_data" in st.session_state and st.session_state["csv_batches_data"]:
+            st.divider()
+            st.subheader("📤 Create Batches and Send")
+            
+            batches_data = st.session_state["csv_batches_data"]
+            total_groups = sum(len(data['group_ids']) for data in batches_data.values())
+            st.info(f"📊 {len(batches_data)} batch(es) with {total_groups} group(s) ready to create")
+            
+            # Create batches button
+            if "csv_created_batches" not in st.session_state:
+                if st.button("🔨 Create Batches", type="primary", key="create_batches_btn"):
+                    with st.spinner("Creating batches..."):
+                        created_batches = []
+                        errors = []
+                        
+                        for batch_name, data in batches_data.items():
+                            description = f"Created from CSV - {len(data['group_ids'])} groups"
+                            res = create_batch(batch_name, description, data['group_ids'], selected_instance)
+                            
+                            if "id" in res:
+                                created_batches.append({
+                                    'id': res['id'],
+                                    'name': batch_name,
+                                    'group_ids': data['group_ids']
+                                })
+                                st.success(f"✅ Created batch: {batch_name}")
+                            else:
+                                error_msg = res.get('error', 'Unknown error')
+                                errors.append(f"❌ Failed to create {batch_name}: {error_msg}")
+                                st.error(f"Failed to create {batch_name}: {error_msg}")
+                        
+                        if created_batches:
+                            st.session_state["csv_created_batches"] = created_batches
+                            st.success(f"🎉 Successfully created {len(created_batches)} batch(es)!")
+                        
+                        if errors:
+                            st.warning(f"⚠️ {len(errors)} batch(es) failed to create")
+            
+            # If batches are created, show sending options
+            if "csv_created_batches" in st.session_state and st.session_state["csv_created_batches"]:
+                st.divider()
+                st.subheader("📨 Send to Created Batches")
                 
-        elif msg_type == "Template":
-            templates = get_templates()
-            if not templates:
-                st.error("No templates available. Create a template first in the Templates tab.")
-            else:
-                t_map = {t['name']: t for t in templates}
-                sel_temp_name = st.selectbox("Select Template", list(t_map.keys()), key="csv_template_select")
-                selected_item = t_map[sel_temp_name]
-                st.info(f"Selected Template: **{sel_temp_name}**")
-                st.text_area("Preview", value=selected_item['content'], disabled=True, key="csv_template_preview")
-        
-        # Send button
-        if selected_item:
-            col1, col2 = st.columns([3, 1])
-            with col1:
-                st.markdown(f"**Ready to send to {len(contacts)} contacts**")
-            with col2:
-                if st.button(f"🚀 Send to All", type="primary", key="csv_send_btn"):
-                    # Extract WhatsApp IDs
-                    target_ids = [c["id"] for c in contacts]
-                    
-                    # Create display map
-                    id_to_name = {c["id"]: c["name"] for c in contacts}
-                    
-                    # Prepare message
-                    if msg_type == "Form":
-                        btn_text = f"📋 {selected_item}\n\nTap below to start."
-                        base_url = st.session_state.get("public_url", "http://localhost:8501").rstrip("/")
-                        link = f"{base_url}/?form_id={selected_item_id}&phone={{phone}}"
-                        message_text = f"{btn_text}\n\n{link}"
+                created_batches = st.session_state["csv_created_batches"]
+                all_group_ids = []
+                for batch in created_batches:
+                    all_group_ids.extend(batch['group_ids'])
+                
+                st.info(f"📊 {len(created_batches)} batch(es) created with {len(all_group_ids)} total groups")
+                
+                # Message Type Selection
+                msg_type = st.radio("Message Type", ["Form", "Template"], horizontal=True, key="csv_groups_msg_type")
+                
+                selected_item = None
+                selected_item_id = None
+                
+                if msg_type == "Form":
+                    forms = get_forms(selected_instance)
+                    if not forms:
+                        st.error("No forms available. Create a form first in the Form Builder tab.")
                     else:
-                        message_text = selected_item['content']
-                    
-                    with st.spinner("Queuing messages..."):
-                        # Pass form_id if it's a form
-                        fid = selected_item_id if msg_type == "Form" else None
-                        res = send_bulk_messages(selected_instance, target_ids, message_text, form_id=fid)
-                    
-                    if "queued" in res and "batch_id" in res:
-                        batch_id = res['batch_id']
-                        st.success(f"✅ Queued {res['queued']} messages!")
-                        st.info("📊 **Delivery Status** (updates every 3 seconds)")
+                        f_map = {f['title']: f['id'] for f in forms}
+                        sel_form_name = st.selectbox("Select Form", list(f_map.keys()), key="csv_groups_form_select")
+                        selected_item = sel_form_name
+                        selected_item_id = f_map[sel_form_name]
+                        st.info(f"Selected Form: **{sel_form_name}**")
                         
-                        # Create placeholders for live updates
-                        status_placeholder = st.empty()
-                        progress_placeholder = st.empty()
-                        table_placeholder = st.empty()
-                        
-                        # Poll for results
-                        max_polls = 60  # 3 minutes max
-                        poll_count = 0
-                        
-                        while poll_count < max_polls:
-                            batch_results = get_batch_results(batch_id)
-                            
-                            if batch_results and "results" in batch_results:
-                                results = batch_results["results"]
-                                total = batch_results["total"]
-                                expected = res['queued']
-                                
-                                success_count = sum(1 for r in results if r.get("status") == "success")
-                                failed_count = sum(1 for r in results if r.get("status") == "failed")
-                                
-                                # Update progress
-                                progress = total / expected if expected > 0 else 0
-                                progress_placeholder.progress(progress, text=f"Sent {total}/{expected} messages")
-                                
-                                # Update status
-                                status_placeholder.markdown(f"**✅ Success: {success_count} | ❌ Failed: {failed_count} | ⏳ Pending: {expected - total}**")
-                                
-                                # Update table
-                                if results:
-                                    display_results = []
-                                    for r in results:
-                                        number = r.get("number", "Unknown")
-                                        name = id_to_name.get(number, number)
-                                        display_results.append({
-                                            "Target": name,
-                                            "Status": "✅ Sent" if r.get("status") == "success" else "❌ Failed",
-                                            "Error": r.get("error", "-") if r.get("status") == "failed" else "-"
-                                        })
-                                    table_placeholder.dataframe(pd.DataFrame(display_results), use_container_width=True)
-                                
-                                # If all done, break
-                                if total >= expected:
-                                    if success_count == expected:
-                                        st.success(f"🎉 All {expected} messages sent successfully!")
-                                    else:
-                                        st.warning(f"⚠️ Completed: {success_count} succeeded, {failed_count} failed")
-                                    break
-                            
-                            time.sleep(3)
-                            poll_count += 1
-                        
-                        if poll_count >= max_polls:
-                            st.warning("⏱️ Stopped polling. Messages may still be sending in background.")
+                elif msg_type == "Template":
+                    templates = get_templates(selected_instance)
+                    if not templates:
+                        st.error("No templates available. Create a template first in the Templates tab.")
                     else:
-                        st.error(f"Failed to queue messages: {res.get('error', 'Unknown error')}")
-        
-        # Clear CSV button
-        st.divider()
-        if st.button("🗑️ Clear CSV Data", key="clear_csv_btn"):
-            if "csv_contacts" in st.session_state:
-                del st.session_state["csv_contacts"]
-            st.rerun()
+                        t_map = {t['name']: t for t in templates}
+                        sel_temp_name = st.selectbox("Select Template", list(t_map.keys()), key="csv_groups_template_select")
+                        selected_item = t_map[sel_temp_name]
+                        st.info(f"Selected Template: **{sel_temp_name}**")
+                        st.text_area("Preview", value=selected_item['content'], disabled=True, key="csv_groups_template_preview")
+                
+                # Send button
+                if selected_item:
+                    col1, col2 = st.columns([3, 1])
+                    with col1:
+                        st.markdown(f"**Ready to send to {len(all_group_ids)} groups**")
+                    with col2:
+                        if st.button(f"🚀 Send to All Groups", type="primary", key="csv_groups_send_btn"):
+                            # Prepare message
+                            if msg_type == "Form":
+                                btn_text = f"📋 {selected_item}\n\nTap below to start."
+                                base_url = st.session_state.get("public_url", "http://localhost:8501").rstrip("/")
+                                link = f"{base_url}/?form_id={selected_item_id}&phone={{phone}}"
+                                message_text = f"{btn_text}\n\n{link}"
+                            else:
+                                message_text = selected_item['content']
+                            
+                            with st.spinner("Sending to groups..."):
+                                # Pass form_id if it's a form
+                                fid = selected_item_id if msg_type == "Form" else None
+                                res = send_bulk_messages(selected_instance, all_group_ids, message_text, form_id=fid)
+                            
+                            if "queued" in res:
+                                st.success(f"✅ Queued messages to {res['queued']} groups!")
+                                st.info("Messages are being sent in the background. Check the Bulk Sender tab for detailed status.")
+                            else:
+                                st.error(f"Failed to queue messages: {res.get('error', 'Unknown error')}")
+            
+            # Clear data button
+            st.divider()
+            if st.button("🗑️ Clear All Data", key="clear_csv_groups_btn"):
+                if "csv_batches_data" in st.session_state:
+                    del st.session_state["csv_batches_data"]
+                if "csv_created_batches" in st.session_state:
+                    del st.session_state["csv_created_batches"]
+                st.rerun()
 
 # --- TAB 6: MANAGE BATCHES ---
 with tab_batches:
@@ -1203,6 +1435,45 @@ with tab_batches:
     with batch_tab1:
         st.subheader("Manage Collections of WhatsApp Groups")
         
+        # Download Groups as CSV - Single Click
+        col1, col2 = st.columns([3, 1])
+        with col1:
+            st.markdown("**Export WhatsApp Groups**")
+            st.caption("Download all groups for this instance as CSV")
+        with col2:
+            if selected_instance:
+                # Fetch groups and prepare CSV
+                groups = fetch_groups(selected_instance)
+                
+                if groups:
+                    # Create DataFrame with group_id and name
+                    groups_data = []
+                    for g in groups:
+                        groups_data.append({
+                            "group_id": g.get('id', ''),
+                            "name": g.get('subject', 'Unknown')
+                        })
+                    
+                    df = pd.DataFrame(groups_data)
+                    csv = df.to_csv(index=False)
+                    
+                    # Single-click download button
+                    st.download_button(
+                        label="📥 Download Groups CSV",
+                        data=csv,
+                        file_name=f"{selected_instance}_groups_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
+                        mime="text/csv",
+                        type="secondary",
+                        key="download_groups_csv"
+                    )
+                else:
+                    st.button("📥 Download Groups CSV", type="secondary", disabled=True, key="download_groups_csv_disabled")
+                    st.caption("⚠️ No groups found")
+            else:
+                st.button("📥 Download Groups CSV", type="secondary", disabled=True, key="download_groups_csv_no_instance")
+                st.caption("⚠️ Select an instance first")
+        
+        st.divider()
         # Create New Batch Section
         with st.expander("➕ Create New Batch", expanded=False):
             batch_name = st.text_input("Batch Name", key="new_batch_name", placeholder="e.g., Tech Groups, Marketing Teams")
@@ -1231,7 +1502,7 @@ with tab_batches:
                             st.error("Please select at least one group")
                         else:
                             group_ids = [group_map[g] for g in selected_groups]
-                            result = create_batch(batch_name, batch_desc, group_ids)
+                            result = create_batch(batch_name, batch_desc, group_ids, instance_name=selected_instance)
                             if result and "error" not in result:
                                 st.success(f"✅ Batch '{batch_name}' created with {len(group_ids)} groups!")
                                 st.rerun()
@@ -1247,7 +1518,7 @@ with tab_batches:
         
         # View and Manage Existing Batches
         st.subheader("Existing Batches")
-        batches = get_batches()
+        batches = get_batches(selected_instance)
         
         if batches:
             for batch in batches:
@@ -1270,7 +1541,7 @@ with tab_batches:
                         
                         # Delete button
                         if st.button("🗑️ Delete", key=f"delete_{batch['id']}"):
-                            if delete_batch(batch['id']):
+                            if delete_batch(batch['id'], instance_name=selected_instance):
                                 st.success("Batch deleted!")
                                 st.rerun()
                             else:
@@ -1443,7 +1714,7 @@ with tab_view:
     st.divider()
     st.subheader("Detailed Form Responses")
     
-    forms = get_forms()
+    forms = get_forms(selected_instance)
     if forms:
         f_map = {f['title']: f['id'] for f in forms}
         sel_form_name = st.selectbox("Select Form to view details", list(f_map.keys()), key="dashboard_form_selector")
