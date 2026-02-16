@@ -264,6 +264,73 @@ async def send_message(instance: str, payload: dict = Body(...)):
         print(f"DEBUG: Exception in send_message: {e}", flush=True)
         raise HTTPException(status_code=500, detail=str(e))
 
+@router.post("/message/sendMedia/{instance}")
+async def send_media(instance: str, payload: dict = Body(...)):
+    try:
+        # Step 0: Check connection state
+        try:
+            connection_res = await http_client.get(f"{EVOLUTION_API_URL}/instance/connectionState/{instance}", headers=get_headers())
+            if connection_res.is_success:
+                state_data = connection_res.json()
+                state = state_data.get("instance", {}).get("state")
+                if state != "open":
+                    print(f"DEBUG: Instance {instance} is not connected (State: {state}). Aborting media send.", flush=True)
+                    raise HTTPException(status_code=400, detail=f"Instance {instance} is not connected.")
+        except HTTPException:
+            raise
+        except Exception as e:
+            # warn but proceed?
+            pass
+
+        url = f"{EVOLUTION_API_URL}/message/sendMedia/{instance}"
+        print(f"DEBUG: Sending MEDIA to {url} - Type: {payload.get('mediatype')}", flush=True)
+        
+        # Payload validation handled by Evolution usually, but ensure 'media' or 'url' is present
+        # Evolution v2 expects: { number, mediatype: "image", media: "http://...", caption: "..." }
+        
+        res = await http_client.post(url, headers=get_headers(), json=payload)
+        
+        if res.is_success:
+            print(f"DEBUG: Media sent successfully to {payload.get('number')}", flush=True)
+            status = "sent"
+        else:
+            print(f"DEBUG: Media sending failed: {res.text}", flush=True)
+            status = "failed"
+            
+        # Track in DB
+        try:
+            db = SessionLocal()
+            db_instance = db.query(models.Instance).filter(models.Instance.instance_name == instance).first()
+            instance_id = db_instance.id if db_instance else None
+            
+            msg_send = models.MessageSend(
+                instance_id=instance_id,
+                to_number=payload.get("number"),
+                message_type=payload.get("mediatype", "media"),
+                status=status,
+                sent_at=datetime.utcnow(),
+                evolution_message_id=res.json().get("key", {}).get("id") if res.is_success else None
+            )
+            db.add(msg_send)
+            db.commit()
+            db.close()
+        except Exception as e:
+            print(f"DEBUG: Failed to track media send in DB: {e}", flush=True)
+
+        if not res.is_success:
+             raise HTTPException(status_code=res.status_code, detail=res.text)
+
+        data = res.json()
+        if isinstance(data, dict) and "data" in data:
+            return data["data"]
+        return data
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"DEBUG: Exception in send_media: {e}", flush=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
 # In-memory cache for groups
 GROUP_CACHE = {}
 CACHE_TTL = 300  # 5 minutes

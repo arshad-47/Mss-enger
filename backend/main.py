@@ -1,8 +1,10 @@
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from database import engine, Base
-from routers import whatsapp, forms, templates, bulk, groups, csv_upload, group_batches, dashboard
+from routers import whatsapp, forms, templates, bulk, groups, csv_upload, group_batches, dashboard, media
 import models
+import os
 
 from create_db import create_database
 
@@ -18,6 +20,10 @@ models.Base.metadata.create_all(bind=engine)
 start_scheduler()
 
 app = FastAPI(title="ChatBlast Engine")
+
+# Mount Static Files
+os.makedirs("static/uploads", exist_ok=True)
+app.mount("/static", StaticFiles(directory="static"), name="static")
 
 @app.on_event("shutdown")
 def shutdown_event():
@@ -38,6 +44,7 @@ app.include_router(forms.router)
 app.include_router(templates.router)
 app.include_router(bulk.router)
 app.include_router(csv_upload.router)
+app.include_router(media.router)
 
 app.include_router(groups.router)
 app.include_router(group_batches.router)

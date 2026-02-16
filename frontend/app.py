@@ -208,6 +208,33 @@ def create_template(name, content, instance_name, created_by="admin"):
                 return {"error": f"Status {res.status_code}: {res.text}"}
     except Exception as e: return {"error": str(e)}
 
+def create_campaign(name, messages, instance_name, created_by="admin"):
+    try:
+        payload = {
+            "name": name,
+            "messages": messages,
+            "instance_name": instance_name,
+            "created_by": created_by
+        }
+        res = requests.post(f"{BACKEND_URL}/templates/campaigns", json=payload)
+        return res.json()
+    except Exception as e: return {"error": str(e)}
+
+def get_campaigns(instance_name):
+    try:
+        res = requests.get(f"{BACKEND_URL}/templates/campaigns", params={"instance_name": instance_name})
+        return res.json() if res.ok else []
+    except: return []
+
+def delete_campaign(cid, instance_name=None):
+    try:
+        params = {}
+        if instance_name:
+            params["instance_name"] = instance_name
+        requests.delete(f"{BACKEND_URL}/templates/campaigns/{cid}", params=params)
+        return True
+    except: return False
+
 def delete_template(tid, instance_name=None):
     try:
         params = {}
@@ -243,14 +270,18 @@ def create_whatsapp_group(instance_name, subject, description, participants):
         return res.json()
     except Exception as e: return {"error": str(e)}
 
-def send_bulk_messages(instance_name, numbers, message, form_id=None):
+def send_bulk_messages(instance_name, numbers, message=None, campaign_messages=None, form_id=None):
     url = f"{BACKEND_URL}/bulk/send"
     payload = {
         "instance": instance_name,
         "numbers": numbers,
-        "message": message,
         "form_id": form_id
     }
+    if message:
+        payload["message"] = message
+    if campaign_messages:
+        payload["campaign_messages"] = campaign_messages
+        
     try:
         res = requests.post(url, json=payload)
         return res.json()
@@ -271,15 +302,18 @@ def remove_group_member(group_id, contact_id):
         return res.json()
     except Exception as e: return {"error": str(e)}
 
-def schedule_bulk_messages(instance_name, numbers, message, scheduled_time, form_id=None):
+def schedule_bulk_messages(instance_name, numbers, message=None, scheduled_time=None, campaign_messages=None, form_id=None):
     url = f"{BACKEND_URL}/bulk/schedule"
     payload = {
         "instance": instance_name,
         "numbers": numbers,
-        "message": message,
         "scheduled_time": scheduled_time,
         "form_id": form_id
     }
+    if message:
+        payload["message"] = message
+    if campaign_messages:
+        payload["campaign_messages"] = campaign_messages
     try:
         res = requests.post(url, json=payload)
         return res.json()
@@ -320,6 +354,13 @@ def upload_group_csv(name, description, file_obj):
         )
         return res.json()
     except Exception as e: return {"error": str(e)}
+
+def upload_media(file_obj):
+    try:
+        files = {'file': (file_obj.name, file_obj, file_obj.type)}
+        res = requests.post(f"{BACKEND_URL}/media/upload", files=files)
+        return res.json() if res.ok else None
+    except Exception as e: return None
 
 # --- FORM FILLING MODE ---
 # Check query params for form_id
@@ -710,94 +751,254 @@ with tab_create:
 
 # --- TAB 3: TEMPLATES ---
 with tab_templates:
-    st.header("📝 Templates")
+    st.header("📝 Templates & Campaigns")
     
-    with st.form("create_template"):
+    subtab_single, subtab_campaign = st.tabs(["Single Templates", "Campaign Templates"])
+    
+    with subtab_single:
+        st.subheader("Create Single Template")
+        # Use a container instead of form to allow immediate feedback on upload if needed, 
+        # but form is better for batching inputs.
+        # However, file_uploader inside form works.
+        st.subheader("Create Single Template")
+        # Removed st.form to allow dynamic UI updates for file uploader
         t_name = st.text_input("Template Name", placeholder="e.g. Welcome Message")
-        t_content = st.text_area("Content", placeholder="Hello, welcome to our service!")
-        if st.form_submit_button("Save Template"):
-            if t_name and t_content:
-                res = create_template(t_name, t_content, instance_name=selected_instance, created_by=selected_instance or "admin")
-                if "id" in res:
-                    st.success("Template saved!")
-                    time.sleep(1)
+        
+        c1, c2 = st.columns([1, 3])
+        with c1:
+            t_type = st.selectbox("Type", ["text", "image", "video", "document"])
+        with c2:
+            # File Uploader ONLY
+            t_file = None
+            if t_type != "text":
+                t_file = st.file_uploader("Upload File", type=["png", "jpg", "jpeg", "mp4", "pdf", "docx"])
+            else:
+                st.info("Text templates do not require media.")
+            
+        t_content = st.text_area("Content / Caption", placeholder="Message text...")
+        
+        if st.button("Save Template"):
+            # Validation: If media type, file is required
+            if t_type != "text" and not t_file:
+                st.error(f"Please upload a file for type '{t_type}'.")
+            elif t_name:
+                final_media_url = None
+                
+                # Handle File Upload
+                if t_file:
+                    with st.spinner("Uploading media..."):
+                        up_res = upload_media(t_file)
+                        if up_res and "url" in up_res:
+                            final_media_url = up_res["url"]
+                        else:
+                            st.error("Failed to upload file.")
+                            # We can't use stop here efficiently withoutrerun? 
+                            # Just don't proceed.
+                            final_media_url = "ERROR"
+                
+                if final_media_url != "ERROR":
+                    payload = {
+                        "name": t_name, 
+                        "content": t_content, 
+                        "type": t_type,
+                        "media_url": final_media_url,
+                        "instance_name": selected_instance,
+                        "created_by": selected_instance or "admin"
+                    }
+                    try:
+                        r = requests.post(f"{BACKEND_URL}/templates/", json=payload)
+                        if r.ok:
+                            st.success("Template saved!")
+                            time.sleep(1)
+                            st.rerun()
+                        else:
+                            st.error(f"Error: {r.text}")
+                    except Exception as ex:
+                        st.error(str(ex))
+            else:
+                st.warning("Fill required fields.")
+        
+        st.divider()
+        st.subheader("Existing Templates")
+        templates = get_templates(selected_instance)
+        if templates:
+            for t in templates:
+                c1, c2 = st.columns([4, 1])
+                with c1:
+                    prefix = ""
+                    if t.get("type") and t.get("type") != "text":
+                        prefix = f"[{t.get('type').upper()}] "
+                    st.markdown(f"**{prefix}{t['name']}**")
+                    st.caption(t['content'])
+                    if t.get("media_url"):
+                        st.caption(f"Media: {t['media_url']}")
+                with c2:
+                    if st.button("🗑️", key=f"del_t_{t['id']}"):
+                        delete_template(t['id'], instance_name=selected_instance)
+                        st.rerun()
+                st.divider()
+        else:
+            st.info("No templates found.")
+
+    with subtab_campaign:
+        st.subheader("Create Campaign")
+        
+        if "camp_msgs" not in st.session_state:
+            st.session_state["camp_msgs"] = []
+            
+        c_name = st.text_input("Campaign Name", placeholder="e.g. Onboarding Sequence")
+        
+        st.markdown("#### Add Messages to Campaign")
+        # Use container for layout
+        with st.container():
+            col_a, col_b = st.columns([1, 3])
+            with col_a:
+                msg_type = st.selectbox("Msg Type", ["text", "image", "video", "document"], key="c_type")
+            
+            msg_media_url = None
+            msg_file = None
+            
+            with col_b:
+                if msg_type != "text":
+                    msg_file = st.file_uploader("Upload Media", type=["png", "jpg", "jpeg", "mp4", "pdf", "docx"], key="c_file")
+            
+            msg_content = st.text_input("Content/Caption", key="c_content")
+                
+            if st.button("➕ Add Message"):
+                # Validation
+                if msg_type != "text" and not msg_file:
+                    st.warning(f"Please upload a file for type '{msg_type}'")
+                elif not msg_content and msg_type == "text":
+                    # For text, content is required? Yes usually.
+                    st.warning("Content is required for text messages")
+                else:
+                    # Upload if needed
+                    final_url = None
+                    if msg_file:
+                        with st.spinner("Uploading..."):
+                            up = upload_media(msg_file)
+                            if up and "url" in up:
+                                final_url = up["url"]
+                            else:
+                                st.error("Upload failed")
+                                st.stop()
+                    
+                    st.session_state["camp_msgs"].append({
+                        "type": msg_type,
+                        "content": msg_content,
+                        "media_url": final_url
+                    })
+
+            if st.session_state["camp_msgs"]:
+                st.write("Preview:")
+                for idx, m in enumerate(st.session_state["camp_msgs"]):
+                    media_str = ""
+                    if m.get('media_url'):
+                        # Fix for Docker internal URL not being visible in browser
+                        display_url = m.get('media_url')
+                        if "backend" in display_url and "8000" in display_url:
+                            display_url = display_url.replace("http://backend:8000", "http://localhost:8000")
+                            display_url = display_url.replace("http://chatblast_backend:8000", "http://localhost:8000")
+                        media_str = f"({display_url})"
+                        
+                    st.info(f"{idx+1}. [{m['type'].upper()}] {m['content']} {media_str}")
+                    if m.get('media_url') and m.get('type') == 'image':
+                         st.image(display_url, width=200)
+                    
+                if st.button("Clear Messages"):
+                    st.session_state["camp_msgs"] = []
                     st.rerun()
+
+        if st.button("💾 Save Campaign"):
+            if c_name and st.session_state["camp_msgs"]:
+                res = create_campaign(c_name, st.session_state["camp_msgs"], instance_name=selected_instance)
+                if "id" in res:
+                     st.success("Campaign created!")
+                     st.session_state["camp_msgs"] = []
+                     time.sleep(1)
+                     st.rerun()
                 else:
                     st.error(f"Error: {res}")
             else:
-                st.warning("Fill all fields.")
-    
-    st.divider()
-    st.subheader("Existing Templates")
-    templates = get_templates(selected_instance)
-    if templates:
-        for t in templates:
-            c1, c2 = st.columns([4, 1])
-            with c1:
-                st.markdown(f"**{t['name']}**")
-                st.caption(t['content'])
-                if t.get('created_by'):
-                    st.caption(f"Created by: {t['created_by']}")
-                if t.get('updated_by'):
-                    st.caption(f"Updated by: {t['updated_by']} at {t.get('updated_at')}")
-            with c2:
-                if st.button("✏️", key=f"edit_t_{t['id']}"):
-                    st.session_state[f"edit_mode_{t['id']}"] = not st.session_state.get(f"edit_mode_{t['id']}", False)
-                if st.button("🗑️", key=f"del_t_{t['id']}"):
-                    delete_template(t['id'], instance_name=selected_instance)
-                    st.rerun()
-            
-            if st.session_state.get(f"edit_mode_{t['id']}", False):
-                with st.form(f"edit_form_{t['id']}"):
-                    new_name = st.text_input("Name", value=t['name'])
-                    new_content = st.text_area("Content", value=t['content'])
-                    if st.form_submit_button("Update"):
-                        res = update_template(t['id'], new_name, new_content, instance_name=selected_instance, updated_by=selected_instance or "admin")
-                        if "id" in res:
-                            st.success("Updated!")
-                            st.session_state[f"edit_mode_{t['id']}"] = False
-                            st.rerun()
-                        else:
-                            st.error(f"Error: {res}")
-            st.divider()
-    else:
-        st.info("No templates found.")
+                st.warning("Name and at least one message required")
+
+        st.divider()
+        st.subheader("Existing Campaigns")
+        campaigns = get_campaigns(selected_instance)
+        if campaigns:
+            for c in campaigns:
+                c1, c2 = st.columns([4, 1])
+                with c1:
+                    st.markdown(f"**{c['name']}** ({len(c['messages'])} messages)")
+                    with st.expander("View Messages"):
+                        for m in c['messages']:
+                            st.write(f"- [{m.get('type', 'text')}] {m.get('content')} {m.get('media_url') or ''}")
+                with c2:
+                    if st.button("🗑️", key=f"del_camp_{c['id']}"):
+                        delete_campaign(c['id'], instance_name=selected_instance)
+                        st.rerun()
+                st.divider()
 
 # --- TAB 4: BULK SENDER ---
 with tab_send:
     st.header("📨 Bulk Sender")
     
-    msg_type = st.radio("Message Type", ["Form", "Template"], horizontal=True)
+    msg_type = st.radio("Message Type", ["Form", "Template", "Campaign"], horizontal=True)
     
     selected_item = None
-    selected_item_id = None
+    
+    # We will construct a 'campaign_messages' list for everything to unify sending
+    final_campaign_messages = None
+    final_message_text = None 
     
     if msg_type == "Form":
         forms = get_forms(selected_instance)
-        if not forms:
-            st.error("No forms available.")
-        else:
-            f_map = {f['title']: f['id'] for f in forms}
-            sel_form_name = st.selectbox("Select Form", list(f_map.keys()))
-            selected_item = sel_form_name
-            selected_item_id = f_map[sel_form_name]
-            st.info(f"Selected Form: **{sel_form_name}**")
+        if forms:
+            f_map = {f['title']: f for f in forms}
+            sel = st.selectbox("Select Form", list(f_map.keys()))
+            selected_item = f_map[sel]
+            # Form sending usually sends a text link. 
+            # Existing logic expects 'message' to be the text.
+            # We can prompt user for introductory text + link.
+            st.info(f"Sending form: {selected_item['title']}")
+            intro = st.text_area("Message w/ Link", value=f"Please fill this form: {{link}}")
+            # We'll handle link replacement in backend or here? 
+            # Usually frontend sends 'message' and backend appends link or replaces.
+            # Legacy logic: backend bulk.py receives 'message'.
+            final_message_text = intro
             
     elif msg_type == "Template":
         templates = get_templates(selected_instance)
-        if not templates:
-            st.error("No templates available.")
-        else:
+        if templates:
             t_map = {t['name']: t for t in templates}
-            sel_temp_name = st.selectbox("Select Template", list(t_map.keys()))
-            selected_item = t_map[sel_temp_name] # Full object
-            st.info(f"Selected Template: **{sel_temp_name}**")
-            st.text_area("Preview", value=selected_item['content'], disabled=True)
-
+            sel = st.selectbox("Select Template", list(t_map.keys()))
+            selected_item = t_map[sel]
+            st.info(f"Selected: {selected_item['name']}")
+            
+            # Construct campaign list
+            final_campaign_messages = [{
+                "type": selected_item.get("type", "text"),
+                "content": selected_item.get("content", ""),
+                "media_url": selected_item.get("media_url")
+            }]
+            
+            st.write(f"Preview: [{selected_item.get('type', 'text')}] {selected_item.get('content')}")
+            
+    elif msg_type == "Campaign":
+        campaigns = get_campaigns(selected_instance)
+        if campaigns:
+            c_map = {c['name']: c for c in campaigns}
+            sel = st.selectbox("Select Campaign", list(c_map.keys()))
+            selected_item = c_map[sel]
+            st.info(f"Selected: {selected_item['name']}")
+            final_campaign_messages = selected_item["messages"]
+            
+            st.write(f"Contains {len(final_campaign_messages)} messages.")
+            
     if selected_item:
         # Target Selection
         def on_target_change():
-            # Callback runs before rerun
+
             # Clear cached targets when switching types to prevent stale data
             if "targets" in st.session_state:
                 st.session_state["targets"] = []
@@ -938,15 +1139,21 @@ with tab_send:
                         btn_text = f"📋 {selected_item}\n\nTap below to start."
                         base_url = st.session_state.get("public_url", "http://localhost:8501").rstrip("/")
                         link = f"{base_url}/?form_id={selected_item_id}"
-                        message_text = f"{btn_text}\n\n{link}"
-                    else:
-                        message_text = selected_item['content']
+                        final_message_text = f"{btn_text}\n\n{link}"
+                    
+                    # For Templates/Campaigns, we rely on final_campaign_messages or final_message_text set above
+                    # If Template (legacy text only), logic above set final_campaign_messages too.
+                    # But if we want to fallback to simple text sending for simple templates?
+                    # The backend handles precedence.
+                    # Just ensure we don't send BOTH if they conflict.
+                    
+                    # If Template/Campaign, message_text is likely None, but final_campaign_messages is set.
                     
                     
                     
                     if is_scheduled and scheduled_time:
                          with st.spinner("Scheduling messages..."):
-                            res = schedule_bulk_messages(selected_instance, target_ids, message_text, scheduled_time)
+                            res = schedule_bulk_messages(selected_instance, target_ids, message=final_message_text, scheduled_time=scheduled_time, campaign_messages=final_campaign_messages)
                          
                          if "job_id" in res:
                              st.success(f"✅ Messages scheduled successfully! Job ID: {res['job_id']}")
@@ -954,7 +1161,7 @@ with tab_send:
                              st.error(f"Failed to schedule: {res.get('error', 'Unknown')}")
                     else:
                         with st.spinner("Queuing messages..."):
-                            res = send_bulk_messages(selected_instance, target_ids, message_text)
+                            res = send_bulk_messages(selected_instance, target_ids, message=final_message_text, campaign_messages=final_campaign_messages)
                             
                         if "queued" in res and "batch_id" in res:
                             batch_id = res['batch_id']
@@ -979,6 +1186,7 @@ with tab_send:
                                     expected = res['queued']
                                     
                                     success_count = sum(1 for r in results if r.get("status") == "success")
+                                    partial_count = sum(1 for r in results if r.get("status") == "partial_failure")
                                     failed_count = sum(1 for r in results if r.get("status") == "failed")
                                     
                                     # Update progress
@@ -986,7 +1194,7 @@ with tab_send:
                                     progress_placeholder.progress(progress, text=f"Sent {total}/{expected} messages")
                                     
                                     # Update status
-                                    status_placeholder.markdown(f"**✅ Success: {success_count} | ❌ Failed: {failed_count} | ⏳ Pending: {expected - total}**")
+                                    status_placeholder.markdown(f"**✅ Success: {success_count} | ⚠️ Partial: {partial_count} | ❌ Failed: {failed_count} | ⏳ Pending: {expected - total}**")
                                     
                                     # Update table
                                     if results:
@@ -994,10 +1202,16 @@ with tab_send:
                                         for r in results:
                                             number = r.get("number", "Unknown")
                                             name = id_to_name.get(number, number)
+                                            status_icon = "✅ Sent"
+                                            if r.get("status") == "partial_failure":
+                                                status_icon = "⚠️ Partial"
+                                            elif r.get("status") == "failed":
+                                                status_icon = "❌ Failed"
+                                                
                                             display_results.append({
                                                 "Target": name,
-                                                "Status": "✅ Sent" if r.get("status") == "success" else "❌ Failed",
-                                                "Error": r.get("error", "-") if r.get("status") == "failed" else "-"
+                                                "Status": status_icon,
+                                                "Error": r.get("error", "-") if r.get("status") in ["failed", "partial_failure"] else "-"
                                             })
                                         # table_placeholder.dataframe(pd.DataFrame(display_results), use_container_width=True)
                                         pass
@@ -1007,7 +1221,7 @@ with tab_send:
                                         if success_count == expected:
                                             st.success(f"🎉 All {expected} messages sent successfully!")
                                         else:
-                                            st.warning(f"⚠️ Completed: {success_count} succeeded, {failed_count} failed")
+                                            st.warning(f"⚠️ Completed: {success_count} succeeded, {partial_count} partial, {failed_count} failed")
                                         break
                                 
                                 time.sleep(1)
@@ -1183,6 +1397,7 @@ with tab_individuals:
                                     expected = res['queued']
                                     
                                     success_count = sum(1 for r in results if r.get("status") == "success")
+                                    partial_count = sum(1 for r in results if r.get("status") == "partial_failure")
                                     failed_count = sum(1 for r in results if r.get("status") == "failed")
                                     
                                     # Update progress
@@ -1190,7 +1405,7 @@ with tab_individuals:
                                     progress_placeholder.progress(progress, text=f"Sent {total}/{expected} messages")
                                     
                                     # Update status
-                                    status_placeholder.markdown(f"**✅ Success: {success_count} | ❌ Failed: {failed_count} | ⏳ Pending: {expected - total}**")
+                                    status_placeholder.markdown(f"**✅ Success: {success_count} | ⚠️ Partial: {partial_count} | ❌ Failed: {failed_count} | ⏳ Pending: {expected - total}**")
                                     
                                     # Update table
                                     if results:
@@ -1198,10 +1413,16 @@ with tab_individuals:
                                         for r in results:
                                             number = r.get("number", "Unknown")
                                             name = id_to_name.get(number, number)
+                                            status_icon = "✅ Sent"
+                                            if r.get("status") == "partial_failure":
+                                                status_icon = "⚠️ Partial"
+                                            elif r.get("status") == "failed":
+                                                status_icon = "❌ Failed"
+                                                
                                             display_results.append({
                                                 "Target": name,
-                                                "Status": "✅ Sent" if r.get("status") == "success" else "❌ Failed",
-                                                "Error": r.get("error", "-") if r.get("status") == "failed" else "-"
+                                                "Status": status_icon,
+                                                "Error": r.get("error", "-") if r.get("status") in ["failed", "partial_failure"] else "-"
                                             })
                                         table_placeholder.dataframe(pd.DataFrame(display_results), width='stretch')
                                     
@@ -1210,7 +1431,7 @@ with tab_individuals:
                                         if success_count == expected:
                                             st.success(f"🎉 All {expected} messages sent successfully!")
                                         else:
-                                            st.warning(f"⚠️ Completed: {success_count} succeeded, {failed_count} failed")
+                                            st.warning(f"⚠️ Completed: {success_count} succeeded, {partial_count} partial, {failed_count} failed")
                                         break
                                 
                                 time.sleep(3)

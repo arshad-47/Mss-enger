@@ -60,7 +60,9 @@ class MessageTemplate(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name = Column(String, nullable=False)
-    content = Column(Text, nullable=False)
+    content = Column(Text, nullable=True) # Text body / Caption
+    type = Column(String, default="text") # text, image, video, document
+    media_url = Column(String, nullable=True)
     instance_id = Column(UUID(as_uuid=True), ForeignKey("instances.id"), nullable=False)
     created_by = Column(String, nullable=True)
     updated_by = Column(String, nullable=True)
@@ -164,5 +166,19 @@ class GroupBatch(Base):
     instance_id = Column(UUID(as_uuid=True), ForeignKey("instances.id"), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    instance = relationship("Instance")
+
+class CampaignTemplate(Base):
+    __tablename__ = "campaign_templates"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name = Column(String, nullable=False)
+    instance_id = Column(UUID(as_uuid=True), ForeignKey("instances.id"), nullable=False)
+    messages = Column(JSON, default=list) # List of message objects or template IDs
+    created_by = Column(String, nullable=True)
+    updated_by = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, nullable=True, onupdate=datetime.utcnow)
     
     instance = relationship("Instance")
