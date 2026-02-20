@@ -362,6 +362,80 @@ def upload_media(file_obj):
         return res.json() if res.ok else None
     except Exception as e: return None
 
+def monitor_delivery(batch_id, expected, id_to_name, poll_interval=1, max_polls=60):
+    st.info("📊 Delivery status updates")
+    status_placeholder = st.empty()
+    progress_placeholder = st.empty()
+    table_placeholder = st.empty()
+
+    poll_count = 0
+    all_ids = set(id_to_name.keys())
+
+    while poll_count < max_polls:
+        batch_results = get_batch_results(batch_id)
+
+        if batch_results and "results" in batch_results:
+            results = batch_results["results"]
+            total = batch_results["total"]
+
+            success_count = sum(1 for r in results if r.get("status") == "success")
+            partial_count = sum(1 for r in results if r.get("status") == "partial_failure")
+            failed_count = sum(1 for r in results if r.get("status") == "failed")
+            pending_count = max(expected - total, 0)
+
+            progress = total / expected if expected > 0 else 0
+            progress_placeholder.progress(progress, text=f"Sent {total}/{expected} targets")
+
+            status_placeholder.markdown(
+                f"**Total Targets:** {expected}  \n"
+                f"**Processed:** {total}  \n"
+                f"**Success:** {success_count}  \n"
+                f"**Partial:** {partial_count}  \n"
+                f"**Failed:** {failed_count}  \n"
+                f"**Pending:** {pending_count}"
+            )
+
+            display_results = []
+            done_ids = set()
+            for r in results:
+                number = r.get("number", "Unknown")
+                done_ids.add(number)
+                status_icon = "✅ Sent"
+                if r.get("status") == "partial_failure":
+                    status_icon = "⚠️ Partial"
+                elif r.get("status") == "failed":
+                    status_icon = "❌ Failed"
+
+                display_results.append({
+                    "Target": id_to_name.get(number, number),
+                    "Status": status_icon,
+                    "Error": r.get("error", "-") if r.get("status") in ["failed", "partial_failure"] else "-"
+                })
+
+            pending_ids = sorted(all_ids - done_ids)
+            for pid in pending_ids:
+                display_results.append({
+                    "Target": id_to_name.get(pid, pid),
+                    "Status": "⏳ Pending",
+                    "Error": "-"
+                })
+
+            if display_results:
+                table_placeholder.dataframe(pd.DataFrame(display_results), width='stretch')
+
+            if total >= expected:
+                if success_count == expected:
+                    st.success(f"🎉 All {expected} messages sent successfully!")
+                else:
+                    st.warning(f"⚠️ Completed: {success_count} succeeded, {partial_count} partial, {failed_count} failed")
+                break
+
+        time.sleep(poll_interval)
+        poll_count += 1
+
+    if poll_count >= max_polls:
+        st.warning("⏱️ Stopped polling. Messages may still be sending in background.")
+
 # --- FORM FILLING MODE ---
 # Check query params for form_id
 query_params = st.query_params
@@ -946,6 +1020,7 @@ with tab_send:
     msg_type = st.radio("Message Type", ["Form", "Template", "Campaign"], horizontal=True)
     
     selected_item = None
+    selected_item_id = None
     
     # We will construct a 'campaign_messages' list for everything to unify sending
     final_campaign_messages = None
@@ -957,6 +1032,7 @@ with tab_send:
             f_map = {f['title']: f for f in forms}
             sel = st.selectbox("Select Form", list(f_map.keys()))
             selected_item = f_map[sel]
+            selected_item_id = selected_item.get("id")
             # Form sending usually sends a text link. 
             # Existing logic expects 'message' to be the text.
             # We can prompt user for introductory text + link.
@@ -1002,6 +1078,7 @@ with tab_send:
             # Clear cached targets when switching types to prevent stale data
             if "targets" in st.session_state:
                 st.session_state["targets"] = []
+            st.session_state["target_selector"] = []
             
             # If new value is Groups, force update settings
             if st.session_state.get("target_type_radio") == "Groups":
@@ -1108,7 +1185,18 @@ with tab_send:
                 st.session_state["target_selector"] = list(target_map.keys())
                 st.session_state["auto_select_batch"] = False
                 
+            c1, c2 = st.columns([1, 1])
+            with c1:
+                if st.button(f"✅ Select All {target_type}", key="bulk_select_all_targets"):
+                    st.session_state["target_selector"] = list(target_map.keys())
+                    st.rerun()
+            with c2:
+                if st.button("🧹 Clear Selection", key="bulk_clear_targets"):
+                    st.session_state["target_selector"] = []
+                    st.rerun()
+
             selected_targets = st.multiselect(f"Select {target_type}", list(target_map.keys()), key="target_selector")
+            st.caption(f"Selected: {len(selected_targets)} / {len(target_map)}")
             
             # Scheduling Options
             st.divider()
@@ -1136,7 +1224,8 @@ with tab_send:
                     
                     message_text = ""
                     if msg_type == "Form":
-                        btn_text = f"📋 {selected_item}\n\nTap below to start."
+                        form_title = selected_item.get("title", "Form")
+                        btn_text = f"📋 {form_title}\n\nTap below to start."
                         base_url = st.session_state.get("public_url", "http://localhost:8501").rstrip("/")
                         link = f"{base_url}/?form_id={selected_item_id}"
                         final_message_text = f"{btn_text}\n\n{link}"
@@ -1166,69 +1255,7 @@ with tab_send:
                         if "queued" in res and "batch_id" in res:
                             batch_id = res['batch_id']
                             st.success(f"✅ Queued {res['queued']} messages!")
-                            # st.info("📊 **Delivery Status** (updates every 3 seconds)")
-                            
-                            # Create placeholders for live updates
-                            status_placeholder = st.empty()
-                            progress_placeholder = st.empty()
-                            table_placeholder = st.empty()
-                            
-                            # Poll for results
-                            max_polls = 60  # 3 minutes max
-                            poll_count = 0
-                            
-                            while poll_count < max_polls:
-                                batch_results = get_batch_results(batch_id)
-                                
-                                if batch_results and "results" in batch_results:
-                                    results = batch_results["results"]
-                                    total = batch_results["total"]
-                                    expected = res['queued']
-                                    
-                                    success_count = sum(1 for r in results if r.get("status") == "success")
-                                    partial_count = sum(1 for r in results if r.get("status") == "partial_failure")
-                                    failed_count = sum(1 for r in results if r.get("status") == "failed")
-                                    
-                                    # Update progress
-                                    progress = total / expected if expected > 0 else 0
-                                    progress_placeholder.progress(progress, text=f"Sent {total}/{expected} messages")
-                                    
-                                    # Update status
-                                    status_placeholder.markdown(f"**✅ Success: {success_count} | ⚠️ Partial: {partial_count} | ❌ Failed: {failed_count} | ⏳ Pending: {expected - total}**")
-                                    
-                                    # Update table
-                                    if results:
-                                        display_results = []
-                                        for r in results:
-                                            number = r.get("number", "Unknown")
-                                            name = id_to_name.get(number, number)
-                                            status_icon = "✅ Sent"
-                                            if r.get("status") == "partial_failure":
-                                                status_icon = "⚠️ Partial"
-                                            elif r.get("status") == "failed":
-                                                status_icon = "❌ Failed"
-                                                
-                                            display_results.append({
-                                                "Target": name,
-                                                "Status": status_icon,
-                                                "Error": r.get("error", "-") if r.get("status") in ["failed", "partial_failure"] else "-"
-                                            })
-                                        # table_placeholder.dataframe(pd.DataFrame(display_results), use_container_width=True)
-                                        pass
-                                    
-                                    # If all done, break
-                                    if total >= expected:
-                                        if success_count == expected:
-                                            st.success(f"🎉 All {expected} messages sent successfully!")
-                                        else:
-                                            st.warning(f"⚠️ Completed: {success_count} succeeded, {partial_count} partial, {failed_count} failed")
-                                        break
-                                
-                                time.sleep(1)
-                                poll_count += 1
-                            
-                            if poll_count >= max_polls:
-                                st.warning("⏱️ Stopped polling. Messages may still be sending in background.")
+                            monitor_delivery(batch_id, res['queued'], id_to_name, poll_interval=1, max_polls=60)
                         else:
                             st.error(f"Failed to queue messages: {res.get('error', 'Unknown error')}")
         else:
@@ -1320,10 +1347,12 @@ with tab_individuals:
             st.info(f"📊 {len(contacts)} contacts loaded from CSV")
             
             # Message Type Selection
-            msg_type = st.radio("Message Type", ["Form", "Template"], horizontal=True, key="csv_contacts_msg_type")
+            msg_type = st.radio("Message Type", ["Form", "Template", "Campaign"], horizontal=True, key="csv_contacts_msg_type")
             
             selected_item = None
             selected_item_id = None
+            final_campaign_messages = None
+            final_message_text = None
             
             if msg_type == "Form":
                 forms = get_forms(selected_instance)
@@ -1346,6 +1375,21 @@ with tab_individuals:
                     selected_item = t_map[sel_temp_name]
                     st.info(f"Selected Template: **{sel_temp_name}**")
                     st.text_area("Preview", value=selected_item['content'], disabled=True, key="csv_contacts_template_preview")
+                    final_campaign_messages = [{
+                        "type": selected_item.get("type", "text"),
+                        "content": selected_item.get("content", ""),
+                        "media_url": selected_item.get("media_url")
+                    }]
+            elif msg_type == "Campaign":
+                campaigns = get_campaigns(selected_instance)
+                if not campaigns:
+                    st.error("No campaigns available. Create one first in the Templates tab.")
+                else:
+                    c_map = {c['name']: c for c in campaigns}
+                    sel_campaign_name = st.selectbox("Select Campaign", list(c_map.keys()), key="csv_contacts_campaign_select")
+                    selected_item = c_map[sel_campaign_name]
+                    final_campaign_messages = selected_item.get("messages", [])
+                    st.info(f"Selected Campaign: **{sel_campaign_name}** ({len(final_campaign_messages)} messages)")
             
             # Send button
             if selected_item:
@@ -1353,94 +1397,34 @@ with tab_individuals:
                 with col1:
                     st.markdown(f"**Ready to send to {len(contacts)} contacts**")
                 with col2:
-                    if st.button(f"🚀 Send to All", type="primary", key="csv_contacts_send_btn"):
-                        # Extract WhatsApp IDs
-                        target_ids = [c["id"] for c in contacts]
-                        
-                        # Create display map
-                        id_to_name = {c["id"]: c["name"] for c in contacts}
-                        
-                        # Prepare message
-                        if msg_type == "Form":
-                            btn_text = f"📋 {selected_item}\n\nTap below to start."
-                            base_url = st.session_state.get("public_url", "http://localhost:8501").rstrip("/")
-                            link = f"{base_url}/?form_id={selected_item_id}&phone={{phone}}"
-                            message_text = f"{btn_text}\n\n{link}"
-                        else:
-                            message_text = selected_item['content']
-                        
-                        with st.spinner("Queuing messages..."):
-                            # Pass form_id if it's a form
-                            fid = selected_item_id if msg_type == "Form" else None
-                            res = send_bulk_messages(selected_instance, target_ids, message_text, form_id=fid)
-                        
-                        if "queued" in res and "batch_id" in res:
-                            batch_id = res['batch_id']
-                            st.success(f"✅ Queued {res['queued']} messages!")
-                            st.info("📊 **Delivery Status** (updates every 3 seconds)")
-                            
-                            # Create placeholders for live updates
-                            status_placeholder = st.empty()
-                            progress_placeholder = st.empty()
-                            table_placeholder = st.empty()
-                            
-                            # Poll for results
-                            max_polls = 60  # 3 minutes max
-                            poll_count = 0
-                            
-                            while poll_count < max_polls:
-                                batch_results = get_batch_results(batch_id)
-                                
-                                if batch_results and "results" in batch_results:
-                                    results = batch_results["results"]
-                                    total = batch_results["total"]
-                                    expected = res['queued']
-                                    
-                                    success_count = sum(1 for r in results if r.get("status") == "success")
-                                    partial_count = sum(1 for r in results if r.get("status") == "partial_failure")
-                                    failed_count = sum(1 for r in results if r.get("status") == "failed")
-                                    
-                                    # Update progress
-                                    progress = total / expected if expected > 0 else 0
-                                    progress_placeholder.progress(progress, text=f"Sent {total}/{expected} messages")
-                                    
-                                    # Update status
-                                    status_placeholder.markdown(f"**✅ Success: {success_count} | ⚠️ Partial: {partial_count} | ❌ Failed: {failed_count} | ⏳ Pending: {expected - total}**")
-                                    
-                                    # Update table
-                                    if results:
-                                        display_results = []
-                                        for r in results:
-                                            number = r.get("number", "Unknown")
-                                            name = id_to_name.get(number, number)
-                                            status_icon = "✅ Sent"
-                                            if r.get("status") == "partial_failure":
-                                                status_icon = "⚠️ Partial"
-                                            elif r.get("status") == "failed":
-                                                status_icon = "❌ Failed"
-                                                
-                                            display_results.append({
-                                                "Target": name,
-                                                "Status": status_icon,
-                                                "Error": r.get("error", "-") if r.get("status") in ["failed", "partial_failure"] else "-"
-                                            })
-                                        table_placeholder.dataframe(pd.DataFrame(display_results), width='stretch')
-                                    
-                                    # If all done, break
-                                    if total >= expected:
-                                        if success_count == expected:
-                                            st.success(f"🎉 All {expected} messages sent successfully!")
-                                        else:
-                                            st.warning(f"⚠️ Completed: {success_count} succeeded, {partial_count} partial, {failed_count} failed")
-                                        break
-                                
-                                time.sleep(3)
-                                poll_count += 1
-                            
-                            if poll_count >= max_polls:
-                                st.warning("⏱️ Stopped polling. Messages may still be sending in background.")
-                        else:
-                            st.error(f"Failed to queue messages: {res.get('error', 'Unknown error')}")
+                    send_csv_contacts = st.button("🚀 Send to All", type="primary", key="csv_contacts_send_btn")
+
+                if send_csv_contacts:
+                    target_ids = [c["id"] for c in contacts]
+                    id_to_name = {c["id"]: c["name"] for c in contacts}
+
+                    if msg_type == "Form":
+                        btn_text = f"📋 {selected_item}\n\nTap below to start."
+                        base_url = st.session_state.get("public_url", "http://localhost:8501").rstrip("/")
+                        link = f"{base_url}/?form_id={selected_item_id}&phone={{phone}}"
+                        final_message_text = f"{btn_text}\n\n{link}"
+
+                    with st.spinner("Queuing messages..."):
+                        fid = selected_item_id if msg_type == "Form" else None
+                        res = send_bulk_messages(
+                            selected_instance,
+                            target_ids,
+                            message=final_message_text,
+                            campaign_messages=final_campaign_messages,
+                            form_id=fid
+                        )
+
+                    if "queued" in res and "batch_id" in res:
+                        batch_id = res['batch_id']
+                        st.success(f"✅ Queued {res['queued']} messages!")
+                        monitor_delivery(batch_id, res['queued'], id_to_name, poll_interval=1, max_polls=60)
+                    else:
+                        st.error(f"Failed to queue messages: {res.get('error', 'Unknown error')}")
             
             # Clear CSV button
             st.divider()
@@ -1583,10 +1567,12 @@ with tab_individuals:
                 st.info(f"📊 {len(created_batches)} batch(es) created with {len(all_group_ids)} total groups")
                 
                 # Message Type Selection
-                msg_type = st.radio("Message Type", ["Form", "Template"], horizontal=True, key="csv_groups_msg_type")
+                msg_type = st.radio("Message Type", ["Form", "Template", "Campaign"], horizontal=True, key="csv_groups_msg_type")
                 
                 selected_item = None
                 selected_item_id = None
+                final_campaign_messages = None
+                final_message_text = None
                 
                 if msg_type == "Form":
                     forms = get_forms(selected_instance)
@@ -1609,6 +1595,21 @@ with tab_individuals:
                         selected_item = t_map[sel_temp_name]
                         st.info(f"Selected Template: **{sel_temp_name}**")
                         st.text_area("Preview", value=selected_item['content'], disabled=True, key="csv_groups_template_preview")
+                        final_campaign_messages = [{
+                            "type": selected_item.get("type", "text"),
+                            "content": selected_item.get("content", ""),
+                            "media_url": selected_item.get("media_url")
+                        }]
+                elif msg_type == "Campaign":
+                    campaigns = get_campaigns(selected_instance)
+                    if not campaigns:
+                        st.error("No campaigns available. Create one first in the Templates tab.")
+                    else:
+                        c_map = {c['name']: c for c in campaigns}
+                        sel_campaign_name = st.selectbox("Select Campaign", list(c_map.keys()), key="csv_groups_campaign_select")
+                        selected_item = c_map[sel_campaign_name]
+                        final_campaign_messages = selected_item.get("messages", [])
+                        st.info(f"Selected Campaign: **{sel_campaign_name}** ({len(final_campaign_messages)} messages)")
                 
                 # Send button
                 if selected_item:
@@ -1616,26 +1617,41 @@ with tab_individuals:
                     with col1:
                         st.markdown(f"**Ready to send to {len(all_group_ids)} groups**")
                     with col2:
-                        if st.button(f"🚀 Send to All Groups", type="primary", key="csv_groups_send_btn"):
-                            # Prepare message
-                            if msg_type == "Form":
-                                btn_text = f"📋 {selected_item}\n\nTap below to start."
-                                base_url = st.session_state.get("public_url", "http://localhost:8501").rstrip("/")
-                                link = f"{base_url}/?form_id={selected_item_id}&phone={{phone}}"
-                                message_text = f"{btn_text}\n\n{link}"
-                            else:
-                                message_text = selected_item['content']
-                            
-                            with st.spinner("Sending to groups..."):
-                                # Pass form_id if it's a form
-                                fid = selected_item_id if msg_type == "Form" else None
-                                res = send_bulk_messages(selected_instance, all_group_ids, message_text, form_id=fid)
-                            
-                            if "queued" in res:
-                                st.success(f"✅ Queued messages to {res['queued']} groups!")
-                                st.info("Messages are being sent in the background. Check the Bulk Sender tab for detailed status.")
-                            else:
-                                st.error(f"Failed to queue messages: {res.get('error', 'Unknown error')}")
+                        send_csv_groups = st.button("🚀 Send to All Groups", type="primary", key="csv_groups_send_btn")
+
+                    if send_csv_groups:
+                        if msg_type == "Form":
+                            btn_text = f"📋 {selected_item}\n\nTap below to start."
+                            base_url = st.session_state.get("public_url", "http://localhost:8501").rstrip("/")
+                            link = f"{base_url}/?form_id={selected_item_id}&phone={{phone}}"
+                            final_message_text = f"{btn_text}\n\n{link}"
+
+                        # Build display map with friendly group names where available
+                        id_to_name = {}
+                        for data in batches_data.values():
+                            group_ids = data.get("group_ids", [])
+                            group_names = data.get("group_names", [])
+                            for gid, gname in zip(group_ids, group_names):
+                                id_to_name[gid] = gname if gname else gid
+                        for gid in all_group_ids:
+                            if gid not in id_to_name:
+                                id_to_name[gid] = gid
+
+                        with st.spinner("Sending to groups..."):
+                            fid = selected_item_id if msg_type == "Form" else None
+                            res = send_bulk_messages(
+                                selected_instance,
+                                all_group_ids,
+                                message=final_message_text,
+                                campaign_messages=final_campaign_messages,
+                                form_id=fid
+                            )
+
+                        if "queued" in res and "batch_id" in res:
+                            st.success(f"✅ Queued messages to {res['queued']} groups!")
+                            monitor_delivery(res["batch_id"], res["queued"], id_to_name, poll_interval=1, max_polls=60)
+                        else:
+                            st.error(f"Failed to queue messages: {res.get('error', 'Unknown error')}")
             
             # Clear data button
             st.divider()
